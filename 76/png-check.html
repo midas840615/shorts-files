@@ -1,0 +1,63 @@
+﻿<!doctype html><html lang=ko><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'unsafe-inline';style-src 'unsafe-inline';img-src blob:"><title>PNG 숨은 배경 점검</title>
+<style>body{margin:auto;padding:24px 18px 60px;max-width:650px;font:17px/1.6 system-ui;color:#17344a;background:#f3f7f7;word-break:keep-all}h1{font-size:1.7em}small,b{color:#06665f}input,button{font:inherit;max-width:100%}button{background:#07675f;color:white;padding:13px;border:none;border-radius:12px;width:100%}canvas{width:100%;background:repeating-conic-gradient(#ddd 0 25%,white 0 50%) 0/20px 20px}section{background:white;border-radius:16px;padding:16px;margin:16px 0}h2{font-size:1.1em}</style>
+<small>사진 보호　 /　 오프라인 전용</small><h1>PNG에 배경이 남았을까?</h1>사진은 이 기기 안에서만 처리됩니다. 파일을 고르면 아래에 투명한 곳의 원래 색을 보여 줍니다.
+<section><label>PNG 선택<br><input type=file accept="image/png" id=file></label><p role=status id=status>JPG는 해당되지 않습니다.</p></section>
+<div hidden id=result><h2>01　평소 보이는 사진</h2><canvas id=before></canvas><h2>02　투명도를 모두 없앤 모습</h2><canvas id=reveal></canvas><p>검은색은 색 값이 모두 0인 부분일 수 있습니다. 색이 남아 있어도 알아볼 수 있는 배경이라는 뜻은 아닙니다.</p><button id=save>완전 투명한 곳의 색 지우고 새 PNG 저장</button></div>
+<section><b>저장 전에 확인하세요</b><br>원본은 유지합니다. 반투명 픽셀은 그대로 남습니다. 새 파일은 부가 정보와 색상 프로필을 제외하므로 색이나 방향이 달라질 수 있습니다. 저장한 사진을 다시 열어 확인하세요.</section>
+최신 브라우저에서 여세요. 8비트 RGB·RGBA·회색조·팔레트 정지 PNG 중 비인터레이스 방식만 지원합니다. 최대 16백만 화소, 32MB입니다.
+<script>
+const U=Uint8Array, sig=U.of(137,80,78,71,13,10,26,10), num=n=>U.of(n>>>24,n>>>16,n>>>8,n)
+function check(ok,msg='손상되었거나 지원하지 않는 PNG입니다.'){if(!ok)throw Error(msg)}
+const table=Uint32Array.from({length:256},(_,n)=>{for(let i=0;i<8;i++)n=n&1?0xedb88320^(n>>>1):n>>>1;return n})
+function crc(a){let n=-1;for(let x of a)n=table[(n^x)&255]^(n>>>8);return (~n)>>>0}
+function chunk(t,data=new U()){let a=new U(data.length+12);a.set(num(data.length));a.set(new TextEncoder().encode(t),4);a.set(data,8);a.set(num(crc(a.subarray(4,-4))),a.length-4);return a}
+async function decode(a){
+check(sig.every((v,i)=>v===a[i]));let d=new DataView(a.buffer,a.byteOffset,a.length),parts=[],w,h,c,k,p,tr,end=false
+for(let i=8;i+12<=a.length;){
+let n=d.getUint32(i),j=i+8+n,t=String.fromCharCode(...a.subarray(i+4,i+8)),b=a.subarray(i+8,j)
+check(j+4<=a.length&&crc(a.subarray(i+4,j))===d.getUint32(j))
+if(t==='IHDR'){check(i===8&&n===13);w=d.getUint32(16);h=d.getUint32(20);k=b[9];c=[1,0,3,1,2,0,4][k];check(w&&h&&w*h<=16000000&&w<=16384&&h<=16384,'사진 크기가 너무 큽니다.');check(c&&b[8]===8&&!b[10]&&!b[11]&&!b[12],'8비트 비인터레이스 PNG만 열 수 있습니다.')}
+else if(t==='PLTE')p=b
+else if(t==='tRNS')tr=b
+else if(t==='IDAT')parts.push(b)
+else if(t==='IEND'){end=true;break}
+else check(t!=='acTL'&&t[0]===t[0].toLowerCase(),'애니메이션 또는 지원하지 않는 형식입니다.')
+i=j+4}
+check(end&&c&&parts.length)
+let stride=w*c+1,raw=new U(stride*h),pos=0,reader=new Blob(parts).stream().pipeThrough(new DecompressionStream('deflate')).getReader()
+while(true){let {value,done}=await reader.read();if(done)break;if(pos+value.length>raw.length){reader.cancel();throw Error('압축 크기 오류')}raw.set(value,pos);pos+=value.length}
+check(pos===raw.length)
+let rgba=new U(w*h*4),q=0
+for(let y=0;y<h;y++){
+let base=y*stride,f=raw[base];check(f<=4)
+for(let x=1;x<stride;x++){
+let i=base+x,l=x>c?raw[i-c]:0,u=y?raw[i-stride]:0,v=y&&x>c?raw[i-stride-c]:0
+let A=Math.abs(u-v),B=Math.abs(l-v),C=Math.abs(l+u-2*v)
+raw[i]+=f===0?0:f===1?l:f===2?u:f===3?(l+u)>>1:A<=B&&A<=C?l:B<=C?u:v}
+for(let i=base+1;i<base+stride;i+=c){
+let r=raw[i],g=r,b=r,z=255
+if(k===3){let m=r*3;check(p&&m+2<p.length);z=tr?.[r]??255;r=p[m];g=p[m+1];b=p[m+2]}
+if(k===2||k===6){g=raw[i+1];b=raw[i+2]}
+if(k===4||k===6)z=raw[i+c-1]
+if(tr&&((k===0&&r===tr[1])||(k===2&&r===tr[1]&&g===tr[3]&&b===tr[5])))z=0
+rgba[q++]=r;rgba[q++]=g;rgba[q++]=b;rgba[q++]=z}}
+return {w,h,rgba}}
+function pixels({rgba},show){let a=rgba.slice();for(let i=3;i<a.length;i+=4)if(show)a[i]=255;else if(!a[i])a[i-3]=a[i-2]=a[i-1]=0;return a}
+async function encode({w,h,rgba}){
+let row=w*4,a=new U((row+1)*h)
+for(let y=0;y<h;y++)a.set(rgba.subarray(y*row,y*row+row),1+y*(row+1))
+let z=await new Response(new Blob([a]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer()
+return new Blob([sig,chunk('IHDR',U.of(...num(w),...num(h),8,6,0,0,0)),chunk('IDAT',new U(z)),chunk('IEND')],{type:'image/png'})}
+const el=id=>document.getElementById(id),msg=el('status'),file=el('file'),btn=el('save')
+let pic
+file.onchange=async()=>{
+el('result').hidden=true;pic=null;let f=file.files[0];if(!f)return
+file.disabled=true;msg.textContent='파일을 읽는 중…'
+try{check(f.size<=32000000,'32MB 이하만 지원합니다.');pic=await decode(new U(await f.arrayBuffer()))
+let {w,h,rgba:a}=pic,count=0
+for(let i=3;i<a.length;i+=4)if(!a[i]&&(a[i-1]||a[i-2]||a[i-3]))count++
+for(let id of ['before','reveal']){let cv=el(id);cv.width=w;cv.height=h;cv.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray((id==='before'?a:pixels(pic,true)).buffer),w,h),0,0)}
+msg.textContent=w+' × '+h+' · 완전히 투명하면서 색 값이 남은 픽셀 '+count.toLocaleString()+'개';el('result').hidden=false
+}catch(e){msg.textContent='열기 실패 · '+e.message}finally{file.disabled=false}}
+btn.onclick=async()=>{btn.disabled=file.disabled=true;try{let blob=await encode({...pic,rgba:pixels(pic,false)}),a=document.createElement('a');a.download='clean.png';a.href=URL.createObjectURL(blob);document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);msg.textContent='clean.png 저장을 요청했습니다. 다운로드 폴더를 확인하세요.'}catch(e){msg.textContent='저장 실패 · '+e.message}finally{btn.disabled=file.disabled=false}}
+</script></html>

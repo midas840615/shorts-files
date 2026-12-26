@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>빠진 칸 찾기</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:24px 16px 60px;max-width:1020px;background:#faf8ef;color:#173833;font:16px/1.6 system-ui;word-break:keep-all;overflow-wrap:anywhere}
+h1,h2{letter-spacing:-.05em;margin:14px 0 6px}h1{font-size:clamp(32px,6vw,52px)}p{margin:6px 0 14px}section{border-top:2px solid;padding:16px 0;margin-top:20px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:16px}
+article{min-width:0}textarea,input{width:100%;max-width:100%}textarea{padding:12px;resize:vertical;border:1px solid #648079;font:15px/1.6 monospace;white-space:pre;height:165px}button,select,input{font:inherit;margin:5px 0;min-height:44px;max-width:100%}button,select{padding:8px 14px;background:white;border:1px solid #22574c;color:inherit;cursor:pointer}button:hover{background:#def2eb}#go{background:#075948;color:white;font-weight:bold}small{color:#236657;font-weight:bold}#counts{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0}b{padding:5px 10px}
+.c0{background:#ffd6cc}.c1{background:#c1efd6}.c2{background:#ffe39a}.c3{background:#e7d9ff}.c4{background:#cce6ff}.c5{background:#f9cee6}.c6{background:#ffb8a8}.c7{background:#bfeae6}
+.row{display:grid;grid-template-columns:120px 1fr 1fr;gap:10px;border-bottom:1px solid #cad4cc;padding:14px 0;align-items:start}
+span,pre{white-space:pre-wrap;min-width:0;overflow-wrap:anywhere}pre{background:white;padding:16px;font:inherit;white-space:pre-wrap;border-left:4px solid #08775f}
+@media(max-width:610px){.row{grid-template-columns:1fr;gap:4px}.row b{justify-self:start}}
+</style>
+<main><small>표 대조 도구　/　기기 안에서만 처리</small>
+<h1>빠진 칸 찾기</h1>
+<p>첫 줄에 열 이름을 넣어 주세요. 엑셀에서 복사하거나 CSV를 여세요. 파일 내용은 전송하거나 따로 저장하지 않습니다.</p>
+<button id="demo">예시로 해 보기</button> <button id="reset">모두 비우기</button>
+<section class="grid" id="inputs"></section>
+<label>줄을 맞출 이름표　<select id="key"></select></label> <button id="go">두 표 대조하기</button>
+<p>두 표에서 값이 그대로인 번호나 이름을 고르세요. 줄과 열 순서는 달라도 됩니다. 열 이름이 바뀌었으면 사라진 열과 새로 생긴 열로 나옵니다. 공백도 글자로 봅니다.</p>
+<section aria-live="polite"><h2 id="status">두 표를 넣어 주세요</h2>
+<div id="counts"></div><p id="hint"></p><button id="copy" hidden>결과 글로 복사</button><div id="list"></div></section>
+<section><small>일을 맡기기 전에</small><h2>AI에게 붙여 넣을 부탁문</h2>
+<pre id="promptText">원본은 그대로 두고 결과는 새 파일로 저장해 주세요.
+뺀 것과 바꾼 것은 모두 줄 번호, 열 이름, 변경 전후 값과 이유를 적어 목록으로 주세요.
+다루기 어려운 내용이 있으면 말없이 빼지 말고 작업을 멈춘 뒤 알려 주세요.
+작업 전과 후의 전체 줄 수(제목 줄 제외)와 빈칸 수를 각각 적어 주세요.</pre>
+<button id="ask">부탁문 복사</button><p>부탁만으로 누락을 막을 수는 없습니다. 결과를 쓰기 전에 원본과 직접 대조하세요.</p></section>
+</main>
+<script>
+'use strict'
+const $=id=>document.getElementById(id), key=$('key'), labels=['사라진 줄','새로 생긴 줄','비어 버린 칸','짧아진 칸','그 밖의 값 변경','중복 번호','통째로 사라진 열','새로 생긴 열']
+const example=['번호\t책 제목\t서가\t메모\n01\t별빛 지도\t가\t대출 가능\n02\t바다\t나\t수리\n03\t들꽃\t가\t예약\n04\t숲\t다\t신간\n05\t구름\t라\t신간\n06\t달\t마\t예약\n06\t해\t바\t보관','번호\t책 제목\t서가\t메모\n06\t해\t바\t보관\n04\t숲\t\t\n03\t들꽃\t라\t반납\n06\t달\t마\t예약\n01\t별빛\t\t대출 가능\n07\t봄날\t사\t신간']
+function parse(s,d){
+ s=s.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n')
+ if(!s)return []
+ if(!d){let q=false;d=','
+ for(let i=0;i<s.length;i++){if(s[i]==='"')q=!q
+ if(!q&&s[i]==='\t'){d='\t';break}
+ if(!q&&s[i]==='\n')break}}
+ let rows=[],r=[],v='',quoted=false,closed=false
+ function field(){r.push(v);v='';closed=false}
+ for(let i=0;i<s.length;i++){
+ let c=s[i]
+ if(quoted){if(c!=='"')v+=c
+ else if(s[i+1]==='"'){v+='"';i++}else{quoted=false;closed=true}}
+ else if(c===d)field()
+ else if(c==='\n'){field();rows.push(r);r=[]}
+ else if(closed)throw Error('닫는 따옴표 뒤의 구분 문자를 확인하세요.')
+ else if(c==='"'&&!v)quoted=true
+ else v+=c
+ }
+ if(quoted)throw Error('닫히지 않은 따옴표가 있습니다.')
+ if(!s.endsWith('\n')){field();rows.push(r)}
+ return rows
+}
+function decode(buf,enc){
+ if(enc!=='auto')return new TextDecoder(enc,{fatal:true}).decode(buf)
+ try{return decode(buf,'utf-8')}catch{return decode(buf,'euc-kr')}
+}
+function clearResult(msg){
+ $('status').textContent=msg
+ for(let id of ['counts','list','hint'])$(id).replaceChildren()
+ $('copy').hidden=true
+}
+const boxes=['① 원본 표','② AI가 고친 표'].map((name,i)=>{
+ let a=document.createElement('article')
+ a.innerHTML='<strong>'+name+'</strong> <select aria-label="'+name+' 인코딩"><option value="auto">한글 자동</option><option value="utf-8">UTF-8</option><option value="euc-kr">CP949</option></select><input aria-label="'+name+' 파일" type="file" accept=".csv,.txt,.tsv"><textarea spellcheck="false" aria-label="'+name+'" placeholder="제목 줄부터 여기에 붙여 넣기"></textarea>'
+ $('inputs').append(a)
+ let [enc,file,t]=a.children.length?[...a.children].slice(1):[],version=0
+ t.oninput=()=>{version++;file.value='';refresh()}
+ enc.onchange=file.onchange=async()=>{
+ let f=file.files[0];if(!f)return
+ let n=++version;t.value='';refresh()
+ try{let buf=await f.arrayBuffer();if(n!==version)return
+ t.value=decode(buf,enc.value);refresh()}
+ catch{if(n===version)clearResult(name+' 파일을 읽지 못했습니다. 인코딩을 확인하세요.')}}
+ return {t,file,enc,read:()=>parse(t.value,/\.csv$/i.test(file.value)?',':undefined)}
+})
+function refresh(){
+ let prev=key.value;key.replaceChildren();clearResult('두 표와 이름표를 확인하세요.')
+ try{let [a,b]=boxes.map(x=>x.read()[0]||[])
+ for(let h of a)if(b.includes(h))key.add(new Option(h,h))
+ if(a.includes(prev)&&b.includes(prev))key.value=prev
+ }catch(e){clearResult(e.message)}
+}
+key.onchange=()=>clearResult('다시 대조해 주세요.')
+function fill(values){boxes.forEach(({t,enc},i)=>{enc.value='auto';t.value=values[i];t.oninput()});key.selectedIndex=0}
+$('demo').onclick=()=>{fill(example);compare(true)}
+$('reset').onclick=()=>{fill(['','']);clearResult('두 표를 넣어 주세요')}
+function add(parent,tag,value,cls=''){let el=document.createElement(tag);el.textContent=value;el.className=cls;parent.append(el);return el}
+function compare(demo=false){
+ clearResult('')
+ try{
+ let [[h,...a],[g,...b]]=boxes.map(x=>x.read())
+ if(!h||!g)throw Error('두 표를 모두 넣어 주세요.')
+ if([h,g].some(z=>z.some(x=>!x.trim())||new Set(z).size!==z.length))throw Error('빈 열 이름이나 중복 열 이름을 고쳐 주세요.')
+ if(!h.includes(key.value)||!g.includes(key.value))throw Error('두 표에 함께 있는 이름표가 없습니다. 제목 줄의 열 이름을 확인하세요.')
+ let k=h.indexOf(key.value),order=h.map(x=>g.indexOf(x)),lost=h.filter(x=>!g.includes(x)),made=g.filter(x=>!h.includes(x))
+ function group(rows,right){
+ let m=new Map()
+ rows.forEach((r,i)=>{
+ let name=(right?'수정본 ':'원본 ')+(i+2)+'번째 줄'
+ if(r.length!==(right?g:h).length)throw Error(name+'의 칸 수가 다릅니다.')
+ if(right)r=order.map(j=>j<0?null:r[j])
+ let id=r[k];if(!id.trim())throw Error(name+'의 이름표가 비었습니다.')
+ if(!m.has(id))m.set(id,[])
+ m.get(id).push(r)
+ });return m}
+ let A=group(a,false),B=group(b,true),items=labels.map(()=>[])
+ let show=x=>JSON.stringify(x),full=r=>r.map((v,j)=>v===null?'':h[j]+'='+show(v)).filter(Boolean).join(' · ')
+ for(let c of lost)items[6].push([c,'원본에는 있는데 수정본에는 이 열이 없습니다.'])
+ for(let c of made)items[7].push([c,'원본에 없던 열입니다. 이름만 바뀐 것일 수도 있습니다.'])
+ for(let id of new Set([...A.keys(),...B.keys()])){
+ let x=A.get(id)||[],y=B.get(id)||[],name=key.value+' '+show(id)
+ if(x.length>1||y.length>1){
+ items[5].push([name,'원본 '+x.length+'줄 → 수정본 '+y.length+'줄'])
+ continue}
+ if(!x.length){items[1].push([name,full(y[0])]);continue}
+ if(!y.length){items[0].push([name,full(x[0])]);continue}
+ x[0].forEach((v,j)=>{let w=y[0][j]
+ if(w!==null&&v!==w)items[!w?2:Array.from(w).length<Array.from(v).length?3:4].push([name+' / '+h[j],show(v)+' → '+show(w)])})
+ }
+ let title=(demo?'예시 · ':'')+'원본 '+a.length+'줄 → 수정본 '+b.length+'줄'
+ $('status').textContent=title
+ let note='빈칸과 짧아진 칸은 다른 변경과 따로 집계합니다. 사라지거나 추가된 줄은 줄 단위로만 표시합니다.'
+ if(items[5].length)note='중복 번호는 대조에서 제외했습니다. 고유한 이름표로 다시 확인하세요. '+note
+ $('hint').textContent=note
+ let lines=[title,note]
+ items.forEach((group,i)=>{
+ let s=labels[i]+' '+group.length
+ add($('counts'),'b',s,'c'+i);lines.push(s)
+ for(let [name,v] of group){
+ let row=add($('list'),'div','','row')
+ add(row,'b',labels[i],'c'+i);add(row,'span',name);add(row,'span',v)
+ lines.push(name+'　'+v)}
+ })
+ $('copy').hidden=false;$('copy').onclick=()=>copyText(lines.join('\n'),$('copy'))
+ }catch(e){clearResult(e.message)}
+}
+$('go').onclick=()=>compare()
+async function copyText(s,btn){
+ try{await navigator.clipboard.writeText(s)}catch{
+ let t=document.createElement('textarea');t.value=s;btn.after(t);t.select()
+ if(!document.execCommand('copy')){btn.textContent='아래 글을 직접 복사하세요';return}t.remove()}
+ let old=btn.textContent;btn.textContent='복사했습니다';setTimeout(()=>btn.textContent=old,1400)
+}
+$('ask').onclick=()=>copyText($('promptText').textContent,$('ask'))
+</script></html>

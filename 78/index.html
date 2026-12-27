@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>과제 끝에 적는 AI 사용 네 줄</title>
+<style>
+*{box-sizing:border-box}body{max-width:540px;margin:auto;padding:18px;background:#f8f8ee;color:#192e48;font:17px/1.55 "Malgun Gothic",sans-serif;word-break:keep-all;letter-spacing:-.5px}
+strong{color:#95351d;border-bottom:4px solid #ffcd71}h1{font-size:26px;margin:20px 0 6px}h2{font-size:20px;margin:0 0 8px}p{margin:6px 0 14px}section{background:white;border:1px solid #ccdad7;padding:16px;margin:12px 0;border-radius:12px}pre{font:inherit;white-space:pre-wrap;margin:0 0 14px;overflow-wrap:anywhere;background:repeating-linear-gradient(transparent 0 calc(1.55em - 1px),#dce9ed 0 1.55em)}button{width:100%;padding:11px;border:0;border-radius:8px;background:#115851;color:white;font:inherit;font-weight:bold;cursor:pointer}small{font-size:15px}
+@media print{body{padding:0}button,small{display:none}section{break-inside:avoid}}
+</style>
+<body><strong>학교와 과목의 규칙이 먼저입니다</strong>
+<h1>과제 끝에 적는 AI 사용 네 줄</h1>
+<p>허용된 경우에만 실제로 한 일을 적으세요. 지정 양식이 있다면 그 양식을 따르세요.</p>
+<section><h2>01　내가 쓴 AI와 내가 한 일</h2>
+<pre>어떤 AI를 썼나요? [　　　　　]
+어디에 썼나요? [　　　　　]
+무엇을 부탁했나요? [　　　　　]
+내가 고친 것은? [　　　　　]
+
+예시 · 독후감
+어떤 AI를 썼나요? 챗GPT
+어디에 썼나요? 독후감 첫 문단
+무엇을 부탁했나요? 긴 문장 찾기
+내가 고친 것은? 긴 문장을 두 문장으로 나눴습니다.</pre>
+<button aria-live="polite">양식과 예시 복사</button></section>
+<section><h2>02　쓰기 전에 교수님께 묻기</h2>
+<pre>교수님, 안녕하세요. [과목명] 수강생 [이름]입니다. 이번 [과제명]에서 제가 쓴 글의 긴 문장을 찾는 데 챗GPT를 써도 될까요? 허용 범위와 사용 내역을 적는 방법을 알려 주시면 감사하겠습니다.</pre>
+<button aria-live="polite">교수님께 여쭤볼 글 복사</button></section>
+<small>대괄호와 예시 내용은 본인 상황에 맞게 바꿔 주세요.</small>
+<script>
+for(const button of document.querySelectorAll('button')){
+ const box=button.previousElementSibling,label=button.textContent
+ button.onclick=async()=>{
+ let ok=false
+ try{await navigator.clipboard.writeText(box.textContent);ok=true}catch{
+ const range=document.createRange(),sel=getSelection()
+ range.selectNodeContents(box);sel.removeAllRanges();sel.addRange(range)
+ try{ok=document.execCommand('copy')}catch{}
+ if(ok)sel.removeAllRanges()
+ }
+ button.textContent=ok?'복사했습니다':'선택된 글을 길게 눌러 복사하세요'
+ setTimeout(()=>button.textContent=label,3000)
+ }
+}
+</script></body></html>
